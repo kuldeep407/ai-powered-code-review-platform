@@ -13,10 +13,14 @@ public class ReviewResponse {
     private String repositoryName;
     private Long reviewerId;
     private String reviewerName;
+    private Integer runNumber;
+    private String commitSha;
+    private String customFocus;
     private Integer score;
     private String summary;
     private List<String> strengths = new ArrayList<>();
     private List<String> improvements = new ArrayList<>();
+    private List<String> warnings = new ArrayList<>();
     private ReviewStatus status;
     private List<ReviewFindingResponse> findings = new ArrayList<>();
     private LocalDateTime createdAt;
@@ -134,5 +138,37 @@ public class ReviewResponse {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public Integer getRunNumber() {
+        return runNumber;
+    }
+
+    public void setRunNumber(Integer runNumber) {
+        this.runNumber = runNumber;
+    }
+
+    public String getCommitSha() {
+        return commitSha;
+    }
+
+    public void setCommitSha(String commitSha) {
+        this.commitSha = commitSha;
+    }
+
+    public String getCustomFocus() {
+        return customFocus;
+    }
+
+    public void setCustomFocus(String customFocus) {
+        this.customFocus = customFocus;
+    }
+
+    public List<String> getWarnings() {
+        return warnings;
+    }
+
+    public void setWarnings(List<String> warnings) {
+        this.warnings = warnings;
     }
 }

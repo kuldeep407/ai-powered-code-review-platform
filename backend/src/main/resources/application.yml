@@ -5,26 +5,55 @@ spring:
   application:
     name: codereview-platform
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/code_review_db}
-    username: ${SPRING_DATASOURCE_USERNAME:postgres}
-    password: ${SPRING_DATASOURCE_PASSWORD:postgres}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:code_review_db}}
+    username: ${SPRING_DATASOURCE_USERNAME:${POSTGRES_USER:postgres}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${POSTGRES_PASSWORD:postgres}}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      pool-name: CodeReviewHikariPool
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:15}
+      minimum-idle: ${DB_POOL_MIN_IDLE:3}
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:20000}
+      idle-timeout: 300000
+      max-lifetime: 1200000
+      leak-detection-threshold: 15000
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
+    open-in-view: false
     show-sql: false
     properties:
       hibernate:
         format_sql: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 1
+    locations: classpath:db/migration
+
+logging:
+  level:
+    root: INFO
+    com.example.codereview: ${LOG_LEVEL:INFO}
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{requestId:-system}] %logger{36} - %msg%n"
 
 app:
+  seed-users:
+    enabled: ${APP_SEED_USERS_ENABLED:false}
+  security:
+    token-encryption-key: ${TOKEN_ENCRYPTION_KEY:}
   jwt:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
   github:
-    client-id: ${GITHUB_CLIENT_ID:}
-    client-secret: ${GITHUB_CLIENT_SECRET:}
+    base-url: ${GITHUB_API_BASE_URL:https://api.github.com}
+    connect-timeout-ms: ${GITHUB_CONNECT_TIMEOUT_MS:10000}
+    read-timeout-ms: ${GITHUB_READ_TIMEOUT_MS:20000}
   groq:
     api-key: ${GROQ_API_KEY:}
     model: ${GROQ_MODEL:llama-3.3-70b-versatile}
-    base-url: https://api.groq.com/openai/v1
+    base-url: ${GROQ_BASE_URL:https://api.groq.com/openai/v1}
+    connect-timeout-ms: ${GROQ_CONNECT_TIMEOUT_MS:10000}
+    read-timeout-ms: ${GROQ_READ_TIMEOUT_MS:60000}
+    max-diff-chars: ${GROQ_MAX_DIFF_CHARS:28000}

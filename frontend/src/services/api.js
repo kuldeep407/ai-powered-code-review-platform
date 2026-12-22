@@ -22,7 +22,7 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor: handle 401 unauthorized
+// Response interceptor: handle 401 unauthorized and normalize error payloads
 api.interceptors.response.use(
   (response) => response.data,
   (error) => {
@@ -33,7 +33,31 @@ api.interceptors.response.use(
         window.location.href = '/login';
       }
     }
-    return Promise.reject(error.response?.data || error);
+
+    if (error.response?.data) {
+      const payload = error.response.data;
+      return Promise.reject({
+        ...payload,
+        statusCode: payload.statusCode || error.response.status,
+        errorCode: payload.data?.errorCode,
+        retryAfterSeconds: payload.data?.retryAfterSeconds,
+        message: payload.message || 'Request failed',
+      });
+    }
+
+    if (error.code === 'ECONNABORTED') {
+      return Promise.reject({
+        statusCode: 504,
+        errorCode: 'CLIENT_TIMEOUT',
+        message: 'The request timed out while waiting for the server. Please try again.',
+      });
+    }
+
+    return Promise.reject({
+      statusCode: 0,
+      errorCode: 'NETWORK_ERROR',
+      message: error.message || 'Unable to reach the backend server.',
+    });
   }
 );
 

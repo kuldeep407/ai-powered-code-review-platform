@@ -6,11 +6,13 @@ import com.example.codereview.entity.PullRequest;
 import com.example.codereview.entity.RepositoryEntity;
 import com.example.codereview.entity.User;
 import com.example.codereview.enums.PullRequestStatus;
+import com.example.codereview.exception.ConflictException;
 import com.example.codereview.exception.ResourceNotFoundException;
 import com.example.codereview.mapper.RepositoryMapper;
 import com.example.codereview.repository.PullRequestRepository;
 import com.example.codereview.repository.RepositoryEntityRepository;
 import com.example.codereview.repository.UserRepository;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +58,9 @@ public class RepositoryService {
     public RepositoryResponse getRepositoryById(Long repoId, Long userId) {
         RepositoryEntity repo = repositoryEntityRepository.findById(repoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Repository not found with id: " + repoId));
+        if (!repo.getUser().getId().equals(userId)) {
+            throw new AccessDeniedException("You do not have permission to access this repository");
+        }
 
         List<PullRequest> prs = pullRequestRepository.findByRepositoryId(repo.getId());
         long openCount = prs.stream().filter(p -> p.getStatus() == PullRequestStatus.OPEN).count();
@@ -68,14 +73,21 @@ public class RepositoryService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userId));
 
+        String fullName = request.getFullName().trim();
+        if (repositoryEntityRepository.findByUserIdAndFullName(userId, fullName).isPresent()) {
+            throw new ConflictException("Repository '" + fullName + "' is already connected to your workspace.");
+        }
+
         RepositoryEntity repo = new RepositoryEntity();
         repo.setUser(user);
-        repo.setName(request.getName());
-        repo.setFullName(request.getFullName());
-        repo.setOwner(request.getOwner());
-        repo.setDescription(request.getDescription());
-        repo.setDefaultBranch(request.getDefaultBranch() != null ? request.getDefaultBranch() : "main");
-        repo.setCloneUrl(request.getCloneUrl());
+        repo.setName(request.getName().trim());
+        repo.setFullName(fullName);
+        repo.setOwner(request.getOwner().trim());
+        repo.setDescription(request.getDescription() != null ? request.getDescription().trim() : null);
+        repo.setDefaultBranch(request.getDefaultBranch() != null && !request.getDefaultBranch().isBlank()
+                ? request.getDefaultBranch().trim()
+                : "main");
+        repo.setCloneUrl(request.getCloneUrl() != null ? request.getCloneUrl().trim() : null);
         repo.setPrivate(request.isPrivate());
 
         RepositoryEntity saved = repositoryEntityRepository.save(repo);
@@ -89,7 +101,13 @@ public class RepositoryService {
     public void deleteRepository(Long repoId, Long userId) {
         RepositoryEntity repo = repositoryEntityRepository.findById(repoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Repository not found with id: " + repoId));
+        if (!repo.getUser().getId().equals(userId)) {
+            throw new AccessDeniedException("You do not have permission to delete this repository");
+        }
 
+        String fullName = repo.getFullName();
+        User owner = repo.getUser();
         repositoryEntityRepository.delete(repo);
+        activityService.record(owner, "REPO_REMOVED", "Removed repository: " + fullName);
     }
 }

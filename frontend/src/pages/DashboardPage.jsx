@@ -88,7 +88,7 @@ export const DashboardPage = () => {
           title="Pull Requests"
           value={stats?.totalPullRequests ?? 0}
           icon={FiGitPullRequest}
-          subtitle={`${stats?.totalReviews ?? 0} analyzed by AI`}
+          subtitle={`${stats?.analyzedPullRequests ?? stats?.totalReviews ?? 0} analyzed by AI`}
           iconColor="text-blue-600 bg-blue-50 border border-blue-100"
         />
 

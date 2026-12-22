@@ -14,10 +14,12 @@ public class PullRequestResponse {
     private String author;
     private String sourceBranch;
     private String targetBranch;
+    private String headSha;
     private PullRequestStatus status;
     private String prUrl;
     private boolean hasReview;
     private Integer latestScore;
+    private long reviewCount;
     private LocalDateTime githubCreatedAt;
     private LocalDateTime createdAt;
 
@@ -150,5 +152,21 @@ public class PullRequestResponse {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public String getHeadSha() {
+        return headSha;
+    }
+
+    public void setHeadSha(String headSha) {
+        this.headSha = headSha;
+    }
+
+    public long getReviewCount() {
+        return reviewCount;
+    }
+
+    public void setReviewCount(long reviewCount) {
+        this.reviewCount = reviewCount;
     }
 }

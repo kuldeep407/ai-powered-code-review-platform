@@ -9,6 +9,7 @@ public class DashboardStatsResponse {
     private long totalRepositories;
     private long totalPullRequests;
     private long totalReviews;
+    private long analyzedPullRequests;
     private long totalIssuesDetected;
     private long criticalOrHighIssues;
     private double averageCodeQualityScore;
@@ -89,6 +90,14 @@ public class DashboardStatsResponse {
 
     public void setTotalReviews(long totalReviews) {
         this.totalReviews = totalReviews;
+    }
+
+    public long getAnalyzedPullRequests() {
+        return analyzedPullRequests;
+    }
+
+    public void setAnalyzedPullRequests(long analyzedPullRequests) {
+        this.analyzedPullRequests = analyzedPullRequests;
     }
 
     public long getTotalIssuesDetected() {

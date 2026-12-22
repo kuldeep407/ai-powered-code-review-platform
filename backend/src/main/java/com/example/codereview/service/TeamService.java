@@ -12,6 +12,7 @@ import com.example.codereview.mapper.TeamMapper;
 import com.example.codereview.repository.TeamMemberRepository;
 import com.example.codereview.repository.TeamRepository;
 import com.example.codereview.repository.UserRepository;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -72,6 +73,11 @@ public class TeamService {
     public TeamResponse addMember(Long teamId, Long currentUserId, AddMemberRequest request) {
         Team team = teamRepository.findById(teamId)
                 .orElseThrow(() -> new ResourceNotFoundException("Team not found: " + teamId));
+
+        if (!team.getCreatedBy().getId().equals(currentUserId)
+                && !teamMemberRepository.existsByTeamIdAndUserId(teamId, currentUserId)) {
+            throw new AccessDeniedException("You do not have permission to manage members of this team");
+        }
 
         User newMember = userRepository.findByEmail(request.getEmail())
                 .orElseThrow(() -> new ResourceNotFoundException("No registered user found with email: " + request.getEmail()));

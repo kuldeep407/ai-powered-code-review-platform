@@ -1,8 +1,6 @@
 # AI-Powered Developer Productivity & Code Review Platform
 
-An enterprise-ready, full-stack developer productivity and automated code review platform. Built with **Spring Boot 3 (Java 21)** and **React 19 (Vite + Tailwind CSS)**, the platform connects to GitHub repositories, inspects Pull Requests, and leverages **Groq Cloud LLMs (Llama 3.3 70B)** to provide instant, objective architectural analysis, security vulnerability detection, bug identification, and code quality scoring.
-
-Designed as a **clean modular monolith** with a modern, high-contrast **white SaaS aesthetic** suitable for production deployment and software engineering interview walkthroughs.
+An enterprise-ready, full-stack developer productivity and automated code review platform. Built with **Spring Boot 3 (Java 21)**, **PostgreSQL 16 + Flyway**, and **React 19 (Vite + Tailwind CSS)**, the platform integrates directly with the **GitHub REST API** and **Groq Cloud LLMs (Llama 3.3 70B)** to deliver diff-grounded architectural analysis, security vulnerability detection, bug identification, and versioned code quality scoring.
 
 ---
 
@@ -18,21 +16,22 @@ Designed as a **clean modular monolith** with a modern, high-contrast **white Sa
                                      v
                +-------------------------------------------+
                |        Spring Boot 3.3 (Java 21)          |
-               |              REST API Layer               |
+               |  REST Controllers + Correlation Logging   |
                +-------------------------------------------+
                 /         |             |             \
                /          |             |              \
               v           v             v               v
     +-------------+  +----------+  +----------+  +-------------+
-    | Spring Data |  | GitHub   |  | Groq AI  |  |  Security   |
-    | JPA Engine  |  | API/Diff |  | LLM API  |  | Filter Chain|
+    | Flyway +    |  | GitHub   |  | Groq AI  |  |  Security   |
+    | PostgreSQL  |  | API/Diff |  | LLM API  |  | JWT + AES-  |
+    | (HikariCP)  |  | Parser   |  | + Val.   |  | 256-GCM     |
     +-------------+  +----------+  +----------+  +-------------+
+          ^
           |
-          v
-    +-------------+       +-------------------+
-    | PostgreSQL  | <---- |      pgAdmin      |
-    | Database    |       | (Database Studio) |
-    +-------------+       +-------------------+
+    +-------------------+
+    |      pgAdmin      |
+    | (Database Studio) |
+    +-------------------+
 ```
 
 ---
@@ -42,249 +41,136 @@ Designed as a **clean modular monolith** with a modern, high-contrast **white Sa
 ### Frontend
 - **Framework**: React 19 + Vite
 - **Language**: JavaScript (ES6+)
-- **Styling**: Tailwind CSS (Clean White SaaS Design System)
+- **Styling**: Tailwind CSS
 - **Routing**: React Router DOM v7
-- **HTTP Client**: Axios (Centralized API Layer with JWT Interceptor)
+- **HTTP Client**: Axios (Centralized API Layer with JWT Interceptor & error/timeout normalization)
 - **Icons**: React Icons (Feather Icons)
-- **Notifications**: React Toastify (Non-intrusive toasts)
+- **Notifications**: React Toastify (Error, rate-limit, and validation warning notifications)
 
 ### Backend
 - **Language & Runtime**: Java 21 LTS
 - **Framework**: Spring Boot 3.3.4
-- **Security**: Spring Security 6 + JJWT (Stateless JWT Bearer Auth)
-- **Password Hashing**: BCrypt
-- **Persistence**: Spring Data JPA / Hibernate
-- **Database**: PostgreSQL 16
-- **Integrations**: Spring `RestClient` for GitHub REST API & Groq AI Chat Completions
-- **Validation**: Jakarta Bean Validation (`@Valid`, `@NotBlank`, `@Email`, etc.)
+- **Security**: Spring Security 6 + JJWT (Stateless JWT Bearer Auth) + BCrypt
+- **Credential Encryption**: AES-256-GCM at-rest encryption (`TokenEncryptionService` + JPA `EncryptedTokenConverter`) for GitHub tokens
+- **Persistence & Migrations**: Spring Data JPA / Hibernate (`ddl-auto: validate`) + **Flyway** + **PostgreSQL 16** (HikariCP)
+- **Integrations**: Spring `RestClient` with explicit timeouts & error mapping for GitHub REST API and Groq Chat Completions
+- **Diff Grounding**: `PullRequestDiffParser` + `ReviewFindingValidator` (validates AI findings against actual PR diff files & line numbers)
+- **Observability**: Request correlation IDs (`X-Request-Id` / SLF4J MDC), structured logging, and sensitive token masking
 
 ### Infrastructure
 - **Containerization**: Docker & Docker Compose
 - **Database Administration**: pgAdmin 4 Container
-- **Configuration**: Root `.env` file passed dynamically to services
 
 ---
 
-## 3. Key Capabilities & Features
+## 3. Key Capabilities & Production Guarantees
 
-1. **Clean White SaaS Dashboard**:
-   - Total repositories, pull request count, issues detected, and average code quality scorecard (1-10).
-   - Real-time audit activity feed tracking developer registrations, GitHub syncs, and review runs.
-   - High/critical severity issue counter.
+1. **Real GitHub Integration**:
+   - Verifies Personal Access Tokens directly against `GET /user` and validates optional username match.
+   - Synchronizes real user repositories (`/user/repos`), pull requests (`/repos/{owner}/{repo}/pulls`), head commit SHAs, merged/closed/open states, and file patches (`/pulls/{n}/files`).
+   - Surfaces explicit errors (401 invalid token, 403 scope/rate limit, 404 not found, timeouts) with zero silent demo fallbacks.
 
-2. **GitHub Account & Repository Integration**:
-   - Connect via GitHub Personal Access Token (PAT) or simulated enterprise token.
-   - Automatic sync of repositories, branches, visibility (Public/Private), and PR counts.
-   - Manual repository addition with custom configuration.
+2. **Secure Token Storage**:
+   - GitHub Personal Access Tokens are encrypted at rest with **AES-256-GCM** using a unique 96-bit random IV per value (`TOKEN_ENCRYPTION_KEY`).
+   - Tokens are never returned in API responses, stored in frontend storage, or written to logs/error messages (`SensitiveDataMasker`).
 
-3. **Pull Request Lifecycle & AI Review Engine**:
-   - Comprehensive pull request listing across all user repositories with search and status filtering (Open/Closed).
-   - One-click **Analyze Pull Request** button powered by **Groq Llama 3.3 70B**.
-   - Review findings categorized by:
-     - `BUG` (Null pointer risks, logic flaws, race conditions)
-     - `SECURITY` (Injection vulnerabilities, auth flaws, unsanitized inputs)
-     - `PERFORMANCE` (N+1 queries, unclosed resources, memory overhead)
-     - `MAINTAINABILITY` (Code duplication, tight coupling, missing abstractions)
-     - `CODE_QUALITY` (Anti-patterns, conventions)
-   - Severity levels: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`.
-   - Actionable code remediation snippets and file/line references.
-   - Executive AI summary with strengths and recommended improvements.
-   - Historical review versioning: track score improvements across iterations.
+3. **Robust Groq AI Integration & Diff-Grounded Findings**:
+   - Handles API key misconfiguration, HTTP 429 rate limits (`Retry-After`), quota exhaustion, context-size rejections, timeouts, and malformed/unexpected JSON responses without generating fake reviews.
+   - Annotates unified diffs with exact `[L<line>]` numbers before prompting Groq.
+   - Validates every AI finding against the parsed PR diff to discard hallucinated file paths and invalid line numbers, returning transparent warnings when findings are filtered or large diffs are truncated.
 
-4. **Team Collaboration & Governance**:
-   - Create squads and assign members by email.
-   - Role assignments: `OWNER`, `LEAD`, `MEMBER`.
+4. **Versioned Review History & Repeat Analysis**:
+   - Every PR analysis creates a sequential, immutable `Run #N` record (`run_number`, `commit_sha`, `diff_hash`, `custom_focus`, `warnings`) enforced by a `(pull_request_id, run_number)` unique index.
+   - Concurrent duplicate analysis requests for the same PR are rejected with `409 Conflict`.
+   - Dashboard issue counts and average quality scores reflect the latest review per PR.
 
-5. **Security & Role-Based Access Control (RBAC)**:
-   - User roles: `ADMIN`, `DEVELOPER`, `REVIEWER`.
-   - Protected endpoints using Spring Security `@EnableMethodSecurity`.
-   - JWT token storage with automatic client-side route guards and redirection.
+5. **PostgreSQL Only**:
+   - H2 has been completely removed; both local development and production use PostgreSQL 16 with Flyway schema migrations (`V1__init_schema.sql`, `V2__production_upgrades.sql`).
 
 ---
 
-## 4. Project Structure
+## 4. Database Migrations (Flyway)
 
-```text
-p2/
-├── .env                     # Single root environment configuration
-├── .env.example             # Template with placeholder credentials
-├── docker-compose.yml       # Multi-container orchestration (Postgres, pgAdmin, Backend, Frontend)
-├── README.md                # Technical documentation
-│
-├── backend/
-│   ├── Dockerfile           # Multi-stage Java 21 build
-│   ├── pom.xml              # Maven dependencies & plugins
-│   └── src/
-│       ├── main/
-│       │   ├── java/com/example/codereview/
-│       │   │   ├── config/          # SecurityConfig, DataInitializer
-│       │   │   ├── controller/      # REST API Controllers (Auth, Repos, PRs, Reviews, Teams, Dashboard)
-│       │   │   ├── dto/             # Request & Response DTOs
-│       │   │   ├── entity/          # JPA Entities (User, Repo, PR, Review, Finding, Team, Activity)
-│       │   │   ├── enums/           # RoleType, FindingType, FindingSeverity, Status enums
-│       │   │   ├── exception/       # Centralized GlobalExceptionHandler & custom exceptions
-│       │   │   ├── integration/     # GitHubClient & GroqClient + GroqPromptBuilder
-│       │   │   ├── mapper/          # Entity <-> DTO Mappers
-│       │   │   ├── repository/      # Spring Data JPA Repositories
-│       │   │   ├── security/        # JwtUtils, JwtFilter, CustomUserDetails
-│       │   │   ├── service/         # Business services
-│       │   │   └── CodeReviewApplication.java
-│       │   └── resources/
-│       │       ├── application.yml        # PostgreSQL production config
-│       │       └── application-local.yml  # Zero-friction local dev profile
-│       └── test/
-│
-└── frontend/
-    ├── Dockerfile           # Node.js container for frontend
-    ├── package.json         # React 19 dependencies & scripts
-    ├── vite.config.js       # Vite + Tailwind CSS plugin
-    ├── index.html           # HTML template & Inter typography
-    └── src/
-        ├── components/
-        │   ├── common/      # Button, Input, Select, Modal, Card, Badge, StatCard, Loader, EmptyState
-        │   └── layout/      # Navbar, Sidebar (with mobile drawer), Layout
-        ├── context/         # AuthContext (JWT & state management)
-        ├── pages/           # Dashboard, Repositories, PullRequests, Reviews, Team, Profile, Settings
-        ├── routes/          # AppRoutes, ProtectedRoute
-        ├── services/        # Centralized Axios client & API service modules
-        ├── App.jsx          # Root application wrapper
-        └── index.css        # Clean White SaaS styling
-```
+Migrations live in `backend/src/main/resources/db/migration/`:
+- `V1__init_schema.sql`: Core relational schema (`users`, `github_accounts`, `repositories`, `pull_requests`, `code_reviews`, `review_findings`, `teams`, `team_members`, `activities`).
+- `V2__production_upgrades.sql`: Adds `head_sha`, review versioning columns (`run_number`, `commit_sha`, `diff_hash`, `custom_focus`, `warnings`), widens token/path columns, adds uniqueness constraints & indexes, and cleans up any legacy unencrypted mock tokens.
 
 ---
 
-## 5. Database Schema & Entities
+## 5. Environment Variables (`.env`)
 
-The relational database in PostgreSQL contains 9 core entities:
-
-| Entity | Table | Description |
-|---|---|---|
-| `User` | `users` | Accounts, hashed BCrypt credentials, roles (`ADMIN`, `DEVELOPER`, `REVIEWER`) |
-| `GithubAccount` | `github_accounts` | Linked GitHub profile, avatar, username, and token |
-| `RepositoryEntity` | `repositories` | Connected repos, clone URL, default branch, privacy flag |
-| `PullRequest` | `pull_requests` | PR number, title, author, branch refs, status (`OPEN`, `CLOSED`, `MERGED`) |
-| `CodeReview` | `code_reviews` | Review score (1-10), executive summary, strengths, improvements |
-| `ReviewFinding` | `review_findings` | Issues with type, severity (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`), remediation suggestion |
-| `Team` | `teams` | Engineering squads created by users |
-| `TeamMember` | `team_members` | Team membership mapping with squad roles |
-| `Activity` | `activities` | Real-time audit log of actions |
-
----
-
-## 6. Standardized API Response Structure
-
-Every REST endpoint returns a uniform `ApiResponse<T>` envelope:
-
-**Success Response (200 OK / 201 Created):**
-```json
-{
-  "success": true,
-  "statusCode": 200,
-  "message": "AI code review completed successfully",
-  "data": {
-    "id": 1,
-    "score": 8,
-    "summary": "AI-generated analysis: Clear separation of concerns...",
-    "findings": [ ... ]
-  }
-}
-```
-
-**Error Response (400 / 401 / 404 / 409):**
-```json
-{
-  "success": false,
-  "statusCode": 404,
-  "message": "Pull Request not found with id: 99",
-  "data": null
-}
-```
-
----
-
-## 7. Environment Variables (`.env`)
-
-Configure the single `.env` at the root directory:
+Copy `.env.example` to `.env` and configure all required secrets:
 
 ```env
-# PostgreSQL
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
 POSTGRES_DB=code_review_db
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=postgres
-POSTGRES_PORT=5432
 
-# JWT Security
-JWT_SECRET=404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
+JWT_SECRET=<strong-256-bit-secret>
 JWT_EXPIRATION_MS=86400000
 
-# GitHub Integration
-GITHUB_CLIENT_ID=your_github_client_id
-GITHUB_CLIENT_SECRET=your_github_client_secret
+# Minimum 16 characters or 32-byte Base64 string for AES-256-GCM token encryption
+TOKEN_ENCRYPTION_KEY=<strong-32-byte-base64-key>
 
-# Groq Cloud AI
-GROQ_API_KEY=your_groq_api_key
+GROQ_API_KEY=<your-groq-api-key>
 GROQ_MODEL=llama-3.3-70b-versatile
+GROQ_CONNECT_TIMEOUT_MS=10000
+GROQ_READ_TIMEOUT_MS=60000
+GROQ_MAX_DIFF_CHARS=28000
 
-# Ports
-FRONTEND_PORT=5173
-BACKEND_PORT=8080
-PGADMIN_PORT=5050
-
-# pgAdmin
-PGADMIN_DEFAULT_EMAIL=admin@codereview.ai
-PGADMIN_DEFAULT_PASSWORD=admin
+APP_SEED_USERS_ENABLED=false
 ```
 
 ---
 
-## 8. Quick Start with Docker Compose
+## 6. Quick Start with Docker Compose
 
-To build and run all 4 containers (`frontend`, `backend`, `postgres`, `pgadmin`):
+Build and run all 4 containers (`postgres`, `pgadmin`, `backend`, `frontend`):
 
 ```bash
 docker compose up --build
 ```
 
-### Accessing Services:
+### Accessing Services
 - **Frontend Web UI**: [http://localhost:5173](http://localhost:5173)
-- **Backend API**: [http://localhost:8080/api/health](http://localhost:8080/api/health)
+- **Backend Health**: [http://localhost:8080/api/health](http://localhost:8080/api/health)
 - **pgAdmin 4**: [http://localhost:5050](http://localhost:5050)
-  - Login: `admin@codereview.ai` / `admin`
-  - Connect Server: Host `postgres`, Port `5432`, Database `code_review_db`, User `postgres`, Password `postgres`
-
-### Stopping Containers:
-```bash
-docker compose down
-```
 
 ---
 
-## 9. Local Development (Without Docker)
+## 7. Local Development (PostgreSQL Required)
 
-### 1. Backend:
+1. Start PostgreSQL (for example, via Docker):
+   ```bash
+   docker compose up -d postgres
+   ```
+2. Export environment variables from `.env` (including `TOKEN_ENCRYPTION_KEY`, `JWT_SECRET`, `GROQ_API_KEY`, and `POSTGRES_*`), then start the backend:
+   ```bash
+   cd backend
+   mvn spring-boot:run
+   ```
+3. Start the frontend:
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```
+
+---
+
+## 8. Running Tests & Verification
+
+### Backend Tests
 ```bash
 cd backend
-mvn spring-boot:run -Dspring-boot.run.profiles=local
+mvn test
 ```
-*Note: The `local` profile uses an embedded in-memory database with automatic demo seeding, requiring zero setup!*
 
-### 2. Frontend:
+### Frontend Lint & Build
 ```bash
 cd frontend
-npm install
-npm run dev
+npm run lint
+npm run build
 ```
-Open [http://localhost:5173](http://localhost:5173).
-
----
-
-## 10. Default Demo Accounts
-
-Out-of-the-box seeded credentials:
-
-| Role | Email | Password |
-|---|---|---|
-| **Developer** | `developer@codereview.ai` | `dev123` |
-| **Admin** | `admin@codereview.ai` | `admin123` |
-
-You can also register any new account instantly from the UI.

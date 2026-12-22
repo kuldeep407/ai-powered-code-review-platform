@@ -18,11 +18,13 @@ import {
   FiStar,
   FiCheckCircle,
   FiAlertCircle,
+  FiAlertTriangle,
   FiShield,
   FiClock,
   FiExternalLink,
   FiFileText,
-  FiCode
+  FiCode,
+  FiX
 } from 'react-icons/fi';
 
 export const PullRequestDetailPage = () => {
@@ -34,6 +36,7 @@ export const PullRequestDetailPage = () => {
   const [analyzing, setAnalyzing] = useState(false);
   const [customFocus, setCustomFocus] = useState('');
   const [error, setError] = useState(null);
+  const [analysisError, setAnalysisError] = useState(null);
 
   const fetchData = async () => {
     try {
@@ -63,15 +66,41 @@ export const PullRequestDetailPage = () => {
   const handleAnalyze = async () => {
     try {
       setAnalyzing(true);
-      toast.info('Groq AI code review analysis started...');
+      setAnalysisError(null);
+      toast.info('Running real-time Groq AI analysis on PR diff...');
       const res = await reviewApi.analyzePullRequest(id, customFocus);
-      toast.success('AI analysis completed successfully!');
       const newReview = res.data;
+
+      toast.success(`AI analysis Run #${newReview.runNumber || reviews.length + 1} completed!`);
+      if (newReview.warnings && newReview.warnings.length > 0) {
+        newReview.warnings.forEach((w) => toast.warning(w, { autoClose: 7000 }));
+      }
+
       setReviews((prev) => [newReview, ...prev]);
       setActiveReview(newReview);
+      setPullRequest((prev) =>
+        prev
+          ? {
+              ...prev,
+              hasReview: true,
+              latestScore: newReview.score,
+              reviewCount: (prev.reviewCount || 0) + 1,
+            }
+          : prev
+      );
       setCustomFocus('');
     } catch (err) {
-      toast.error(err.message || 'AI analysis failed');
+      const msg = err.message || 'AI analysis failed';
+      setAnalysisError({
+        message: msg,
+        errorCode: err.errorCode,
+        statusCode: err.statusCode,
+      });
+      if (err.statusCode === 429) {
+        toast.warning(msg, { autoClose: 8000 });
+      } else {
+        toast.error(msg, { autoClose: 7000 });
+      }
     } finally {
       setAnalyzing(false);
     }
@@ -178,10 +207,35 @@ export const PullRequestDetailPage = () => {
         </div>
       </Card>
 
+      {/* Analysis Failure Banner */}
+      {analysisError && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-start justify-between gap-3 text-xs text-rose-900">
+          <div className="flex items-start gap-2.5">
+            <FiAlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold">
+                AI Review Failed{analysisError.errorCode ? ` (${analysisError.errorCode})` : ''}
+              </p>
+              <p className="text-rose-700 mt-0.5">{analysisError.message}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAnalysisError(null)}
+            className="text-rose-500 hover:text-rose-800 p-0.5 cursor-pointer"
+            aria-label="Dismiss error"
+          >
+            <FiX className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Review History Tabs if multiple reviews */}
       {reviews.length > 1 && (
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          <span className="text-xs font-medium text-slate-500 mr-2 shrink-0">Review Runs:</span>
+          <span className="text-xs font-medium text-slate-500 mr-2 shrink-0">
+            Review History ({reviews.length}):
+          </span>
           {reviews.map((rev, idx) => (
             <button
               key={rev.id}
@@ -192,7 +246,7 @@ export const PullRequestDetailPage = () => {
                   : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
               }`}
             >
-              Run #{reviews.length - idx} • Score {rev.score}/10
+              Run #{rev.runNumber || reviews.length - idx} • Score {rev.score}/10
             </button>
           ))}
         </div>
@@ -222,18 +276,39 @@ export const PullRequestDetailPage = () => {
         </Card>
       ) : (
         <div className="space-y-6">
-          {/* AI Banner Disclaimer */}
-          <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl flex items-center justify-between text-xs text-amber-900">
+          {/* AI Banner Disclaimer & Run Metadata */}
+          <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
             <div className="flex items-center gap-2">
               <FiShield className="h-4 w-4 text-amber-600 shrink-0" />
               <span>
-                <strong>AI-generated analysis:</strong> Automated evaluation by Groq Llama 3.3 model. Verify critical suggestions before merging.
+                <strong>AI-generated analysis (Run #{activeReview.runNumber || 1}):</strong> Findings verified against PR diff. Verify critical suggestions before merging.
               </span>
             </div>
-            <span className="text-[11px] text-amber-700 font-medium hidden sm:inline">
-              Reviewed by {activeReview.reviewerName || 'System'}
-            </span>
+            <div className="flex items-center gap-2 text-[11px] text-amber-800 font-medium">
+              {activeReview.commitSha && (
+                <code className="bg-amber-100/80 px-1.5 py-0.5 rounded">
+                  {activeReview.commitSha.substring(0, 7)}
+                </code>
+              )}
+              {activeReview.createdAt && (
+                <span>{new Date(activeReview.createdAt).toLocaleString()}</span>
+              )}
+              <span className="hidden sm:inline">• {activeReview.reviewerName || 'System'}</span>
+            </div>
           </div>
+
+          {/* Diff / Validation Warnings */}
+          {activeReview.warnings && activeReview.warnings.length > 0 && (
+            <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl flex items-start gap-2.5 text-xs text-amber-900">
+              <FiAlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-semibold">Analysis Warnings</p>
+                {activeReview.warnings.map((warn, i) => (
+                  <p key={i} className="text-amber-800">{warn}</p>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Executive Summary & Score Card */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

@@ -40,6 +40,9 @@ public class ReviewMapper {
             response.setReviewerId(review.getReviewer().getId());
             response.setReviewerName(review.getReviewer().getName());
         }
+        response.setRunNumber(review.getRunNumber());
+        response.setCommitSha(review.getCommitSha());
+        response.setCustomFocus(review.getCustomFocus());
         response.setScore(review.getScore());
         response.setSummary(review.getSummary());
         response.setStatus(review.getStatus());
@@ -49,6 +52,8 @@ public class ReviewMapper {
         response.setStrengths(parseStringList(review.getStrengths()));
         // Parse improvements
         response.setImprovements(parseStringList(review.getImprovements()));
+        // Parse warnings
+        response.setWarnings(parseStringList(review.getWarnings()));
 
         // Map findings
         List<ReviewFindingResponse> findingResponses = new ArrayList<>();

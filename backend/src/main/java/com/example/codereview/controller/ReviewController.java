@@ -5,6 +5,7 @@ import com.example.codereview.dto.review.AnalyzePullRequestRequest;
 import com.example.codereview.dto.review.ReviewResponse;
 import com.example.codereview.security.CustomUserDetails;
 import com.example.codereview.service.CodeReviewService;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -25,7 +26,7 @@ public class ReviewController {
     @PostMapping("/pull-requests/{prId}/analyze")
     public ResponseEntity<ApiResponse<ReviewResponse>> analyzePullRequest(@AuthenticationPrincipal CustomUserDetails userDetails,
                                                                           @PathVariable Long prId,
-                                                                          @RequestBody(required = false) AnalyzePullRequestRequest request) {
+                                                                          @Valid @RequestBody(required = false) AnalyzePullRequestRequest request) {
         ReviewResponse review = codeReviewService.analyzePullRequest(prId, userDetails.getId(), request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.created("AI code review completed successfully", review));

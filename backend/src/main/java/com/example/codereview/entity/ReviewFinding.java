@@ -33,6 +33,7 @@ public class ReviewFinding {
     @Column(columnDefinition = "TEXT")
     private String suggestion;
 
+    @Column(length = 1024)
     private String filePath;
 
     private Integer lineNumber;

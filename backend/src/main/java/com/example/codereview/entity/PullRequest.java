@@ -5,7 +5,10 @@ import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "pull_requests")
+@Table(
+    name = "pull_requests",
+    uniqueConstraints = @UniqueConstraint(name = "uq_pull_requests_repo_number", columnNames = {"repository_id", "pr_number"})
+)
 public class PullRequest {
 
     @Id
@@ -19,7 +22,7 @@ public class PullRequest {
     @Column(nullable = false)
     private Integer prNumber;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 512)
     private String title;
 
     @Column(columnDefinition = "TEXT")
@@ -32,10 +35,14 @@ public class PullRequest {
 
     private String targetBranch;
 
+    @Column(length = 64)
+    private String headSha;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private PullRequestStatus status;
 
+    @Column(length = 512)
     private String prUrl;
 
     private LocalDateTime githubCreatedAt;
@@ -125,6 +132,14 @@ public class PullRequest {
 
     public void setTargetBranch(String targetBranch) {
         this.targetBranch = targetBranch;
+    }
+
+    public String getHeadSha() {
+        return headSha;
+    }
+
+    public void setHeadSha(String headSha) {
+        this.headSha = headSha;
     }
 
     public PullRequestStatus getStatus() {

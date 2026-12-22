@@ -13,6 +13,7 @@ import {
   FiStar,
   FiCheckCircle,
   FiAlertCircle,
+  FiAlertTriangle,
   FiShield,
   FiCode,
   FiGitPullRequest,
@@ -76,6 +77,9 @@ export const ReviewDetailPage = () => {
                 {review.repositoryName}
               </span>
               <span className="text-xs font-bold text-slate-400">#{review.prNumber}</span>
+              {review.runNumber && (
+                <Badge variant="default" size="xs">Run #{review.runNumber}</Badge>
+              )}
               <StatusBadge status={review.status} />
             </div>
 
@@ -84,7 +88,8 @@ export const ReviewDetailPage = () => {
             </h1>
 
             <p className="text-xs text-slate-500 mt-2">
-              Analyzed by AI on {review.createdAt ? new Date(review.createdAt).toLocaleDateString() : 'Recent'}
+              Analyzed by AI on {review.createdAt ? new Date(review.createdAt).toLocaleString() : 'Recent'}
+              {review.commitSha ? ` • Commit ${review.commitSha.substring(0, 7)}` : ''}
             </p>
           </div>
 
@@ -109,10 +114,23 @@ export const ReviewDetailPage = () => {
         <div className="flex items-center gap-2">
           <FiShield className="h-4 w-4 text-amber-600 shrink-0" />
           <span>
-            <strong>AI-generated analysis:</strong> Generated via Groq Llama 3.3. Verify code changes before deploying.
+            <strong>AI-generated analysis:</strong> Generated via Groq Llama 3.3 and verified against PR diff. Verify code changes before deploying.
           </span>
         </div>
       </div>
+
+      {/* Warnings if any */}
+      {review.warnings && review.warnings.length > 0 && (
+        <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl flex items-start gap-2.5 text-xs text-amber-900">
+          <FiAlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-semibold">Analysis Warnings</p>
+            {review.warnings.map((warn, i) => (
+              <p key={i} className="text-amber-800">{warn}</p>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Executive Summary */}
       <Card title="Executive AI Summary" subtitle="Architectural overview and risk assessment">

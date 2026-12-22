@@ -1,5 +1,6 @@
 package com.example.codereview.entity;
 
+import com.example.codereview.security.EncryptedTokenConverter;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -22,7 +23,8 @@ public class GithubAccount {
 
     private String avatarUrl;
 
-    @Column(length = 1000)
+    @Convert(converter = EncryptedTokenConverter.class)
+    @Column(columnDefinition = "TEXT")
     private String accessToken;
 
     @Column(nullable = false, updatable = false)
@@ -90,5 +92,10 @@ public class GithubAccount {
 
     public void setConnectedAt(LocalDateTime connectedAt) {
         this.connectedAt = connectedAt;
+    }
+
+    @Override
+    public String toString() {
+        return "GithubAccount{id=" + id + ", githubUsername='" + githubUsername + "', githubId='" + githubId + "'}";
     }
 }

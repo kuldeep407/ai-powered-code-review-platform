@@ -43,6 +43,7 @@ public class DashboardService {
         long reposCount = repositoryEntityRepository.findByUserId(userId).size();
         long prCount = pullRequestRepository.countByRepository_UserId(userId);
         long reviewCount = codeReviewRepository.countByReviewerId(userId);
+        long analyzedPrCount = codeReviewRepository.countDistinctPullRequestsReviewedByUserId(userId);
         long issuesCount = reviewFindingRepository.countTotalIssuesByUserId(userId);
 
         long criticalIssues = reviewFindingRepository.countByUserIdAndSeverity(userId, FindingSeverity.CRITICAL);
@@ -53,6 +54,7 @@ public class DashboardService {
         stats.setTotalRepositories(reposCount);
         stats.setTotalPullRequests(prCount);
         stats.setTotalReviews(reviewCount);
+        stats.setAnalyzedPullRequests(analyzedPrCount);
         stats.setTotalIssuesDetected(issuesCount);
         stats.setCriticalOrHighIssues(criticalIssues + highIssues);
         stats.setAverageCodeQualityScore(avgScore != null ? Math.round(avgScore * 10.0) / 10.0 : 0.0);

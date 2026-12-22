@@ -69,6 +69,7 @@ public class AuthService {
         return new LoginResponse(token, userResponse);
     }
 
+    @Transactional
     public LoginResponse login(LoginRequest request) {
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
@@ -87,6 +88,7 @@ public class AuthService {
         return new LoginResponse(token, userResponse);
     }
 
+    @Transactional(readOnly = true)
     public UserResponse getCurrentUser(String email) {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with email: " + email));

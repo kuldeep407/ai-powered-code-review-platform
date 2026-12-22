@@ -13,9 +13,24 @@ import java.util.List;
 public interface ReviewFindingRepository extends JpaRepository<ReviewFinding, Long> {
     List<ReviewFinding> findByCodeReviewId(Long codeReviewId);
 
-    @Query("SELECT COUNT(rf) FROM ReviewFinding rf WHERE rf.codeReview.reviewer.id = :userId")
+    @Query("""
+            SELECT COUNT(rf) FROM ReviewFinding rf
+            WHERE rf.codeReview.id IN (
+                SELECT MAX(c.id) FROM CodeReview c
+                WHERE c.reviewer.id = :userId
+                GROUP BY c.pullRequest.id
+            )
+            """)
     long countTotalIssuesByUserId(@Param("userId") Long userId);
 
-    @Query("SELECT COUNT(rf) FROM ReviewFinding rf WHERE rf.codeReview.reviewer.id = :userId AND rf.severity = :severity")
+    @Query("""
+            SELECT COUNT(rf) FROM ReviewFinding rf
+            WHERE rf.severity = :severity
+              AND rf.codeReview.id IN (
+                SELECT MAX(c.id) FROM CodeReview c
+                WHERE c.reviewer.id = :userId
+                GROUP BY c.pullRequest.id
+            )
+            """)
     long countByUserIdAndSeverity(@Param("userId") Long userId, @Param("severity") FindingSeverity severity);
 }

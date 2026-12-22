@@ -1,12 +1,20 @@
 package com.example.codereview.integration.github;
 
+import com.example.codereview.exception.GitHubIntegrationException;
+import com.example.codereview.security.SensitiveDataMasker;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
 import java.util.ArrayList;
@@ -17,181 +25,308 @@ import java.util.Map;
 public class GitHubClient {
 
     private static final Logger log = LoggerFactory.getLogger(GitHubClient.class);
+    private static final int MAX_PAGES = 3;
+    private static final ParameterizedTypeReference<List<Map<String, Object>>> LIST_OF_MAPS =
+            new ParameterizedTypeReference<>() {};
+    private static final ParameterizedTypeReference<Map<String, Object>> MAP_TYPE =
+            new ParameterizedTypeReference<>() {};
+
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
+    private final PullRequestDiffParser diffParser;
 
-    public GitHubClient(ObjectMapper objectMapper) {
+    @Autowired
+    public GitHubClient(ObjectMapper objectMapper,
+                        PullRequestDiffParser diffParser,
+                        @Value("${app.github.base-url:https://api.github.com}") String baseUrl,
+                        @Value("${app.github.connect-timeout-ms:10000}") int connectTimeoutMs,
+                        @Value("${app.github.read-timeout-ms:20000}") int readTimeoutMs) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(connectTimeoutMs);
+        requestFactory.setReadTimeout(readTimeoutMs);
+
         this.objectMapper = objectMapper;
+        this.diffParser = diffParser;
         this.restClient = RestClient.builder()
-                .baseUrl("https://api.github.com")
+                .baseUrl(baseUrl)
+                .requestFactory(requestFactory)
                 .defaultHeader(HttpHeaders.ACCEPT, "application/vnd.github.v3+json")
+                .defaultHeader(HttpHeaders.USER_AGENT, "CodeReview-AI-Platform/1.0")
+                .defaultHeader("X-GitHub-Api-Version", "2022-11-28")
                 .build();
     }
 
+    /**
+     * Package-private constructor for unit testing with MockRestServiceServer.
+     */
+    GitHubClient(RestClient restClient, ObjectMapper objectMapper, PullRequestDiffParser diffParser) {
+        this.restClient = restClient;
+        this.objectMapper = objectMapper;
+        this.diffParser = diffParser;
+    }
+
     public Map<String, Object> getUserProfile(String token) {
+        requireToken(token, "connect GitHub account");
         try {
-            return restClient.get()
+            Map<String, Object> profile = restClient.get()
                     .uri("/user")
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token.trim())
                     .retrieve()
-                    .body(Map.class);
+                    .body(MAP_TYPE);
+
+            if (profile == null || profile.get("login") == null) {
+                throw new GitHubIntegrationException(
+                        HttpStatus.BAD_GATEWAY,
+                        "GITHUB_INVALID_RESPONSE",
+                        "GitHub returned an incomplete user profile response."
+                );
+            }
+            return profile;
+        } catch (GitHubIntegrationException e) {
+            throw e;
+        } catch (HttpStatusCodeException e) {
+            throw mapHttpException("authenticate GitHub token", e);
+        } catch (ResourceAccessException e) {
+            throw mapNetworkException("authenticate GitHub token", e);
         } catch (Exception e) {
-            log.warn("Failed to fetch GitHub profile with token, using fallback profile: {}", e.getMessage());
-            return Map.of(
-                    "login", "developer-user",
-                    "id", 12345678,
-                    "avatar_url", "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"
+            log.error("Unexpected error calling GitHub /user: {}", SensitiveDataMasker.redact(e.getMessage()));
+            throw new GitHubIntegrationException(
+                    HttpStatus.BAD_GATEWAY,
+                    "GITHUB_ERROR",
+                    "Failed to authenticate with GitHub API. Please try again."
             );
         }
     }
 
     public List<Map<String, Object>> getUserRepositories(String token) {
+        requireToken(token, "sync repositories");
+        List<Map<String, Object>> allRepos = new ArrayList<>();
+
         try {
-            List<Map<String, Object>> repos = restClient.get()
-                    .uri("/user/repos?sort=updated&per_page=20")
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
-                    .retrieve()
-                    .body(List.class);
-            if (repos != null && !repos.isEmpty()) {
-                return repos;
+            for (int page = 1; page <= MAX_PAGES; page++) {
+                String uri = String.format("/user/repos?sort=updated&per_page=100&affiliation=owner,collaborator,organization_member&page=%d", page);
+                List<Map<String, Object>> pageRepos = restClient.get()
+                        .uri(uri)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token.trim())
+                        .retrieve()
+                        .body(LIST_OF_MAPS);
+
+                if (pageRepos == null || pageRepos.isEmpty()) {
+                    break;
+                }
+                allRepos.addAll(pageRepos);
+                if (pageRepos.size() < 100) {
+                    break;
+                }
             }
+            return allRepos;
+        } catch (HttpStatusCodeException e) {
+            throw mapHttpException("fetch GitHub repositories", e);
+        } catch (ResourceAccessException e) {
+            throw mapNetworkException("fetch GitHub repositories", e);
+        } catch (GitHubIntegrationException e) {
+            throw e;
         } catch (Exception e) {
-            log.warn("Failed to fetch GitHub repos from API: {}", e.getMessage());
+            log.error("Unexpected error fetching GitHub repositories: {}", SensitiveDataMasker.redact(e.getMessage()));
+            throw new GitHubIntegrationException(
+                    HttpStatus.BAD_GATEWAY,
+                    "GITHUB_ERROR",
+                    "Failed to fetch repositories from GitHub API."
+            );
         }
-        return getSampleRepositories();
     }
 
     public List<Map<String, Object>> getPullRequests(String owner, String repo, String token) {
         try {
-            String uri = String.format("/repos/%s/%s/pulls?state=all&per_page=15", owner, repo);
-            var req = restClient.get().uri(uri);
+            String uri = String.format("/repos/%s/%s/pulls?state=all&sort=updated&direction=desc&per_page=50", owner, repo);
+            RestClient.RequestHeadersSpec<?> req = restClient.get().uri(uri);
             if (token != null && !token.isBlank()) {
-                req.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+                req = req.header(HttpHeaders.AUTHORIZATION, "Bearer " + token.trim());
             }
-            List<Map<String, Object>> prs = req.retrieve().body(List.class);
-            if (prs != null && !prs.isEmpty()) {
-                return prs;
-            }
+            List<Map<String, Object>> prs = req.retrieve().body(LIST_OF_MAPS);
+            return prs != null ? prs : List.of();
+        } catch (HttpStatusCodeException e) {
+            throw mapHttpException(String.format("fetch pull requests for %s/%s", owner, repo), e);
+        } catch (ResourceAccessException e) {
+            throw mapNetworkException(String.format("fetch pull requests for %s/%s", owner, repo), e);
+        } catch (GitHubIntegrationException e) {
+            throw e;
         } catch (Exception e) {
-            log.warn("Failed to fetch GitHub PRs from API for {}/{}: {}", owner, repo, e.getMessage());
+            log.error("Unexpected error fetching GitHub PRs for {}/{}: {}", owner, repo, SensitiveDataMasker.redact(e.getMessage()));
+            throw new GitHubIntegrationException(
+                    HttpStatus.BAD_GATEWAY,
+                    "GITHUB_ERROR",
+                    String.format("Failed to fetch pull requests for %s/%s from GitHub.", owner, repo)
+            );
         }
-        return getSamplePullRequests(owner, repo);
     }
 
-    public String getPullRequestDiffOrSummary(String owner, String repo, int prNumber, String token) {
+    public Map<String, Object> getPullRequestDetails(String owner, String repo, int prNumber, String token) {
         try {
-            String uri = String.format("/repos/%s/%s/pulls/%d/files", owner, repo, prNumber);
-            var req = restClient.get().uri(uri);
+            String uri = String.format("/repos/%s/%s/pulls/%d", owner, repo, prNumber);
+            RestClient.RequestHeadersSpec<?> req = restClient.get().uri(uri);
             if (token != null && !token.isBlank()) {
-                req.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+                req = req.header(HttpHeaders.AUTHORIZATION, "Bearer " + token.trim());
             }
-            List<Map<String, Object>> files = req.retrieve().body(List.class);
-            if (files != null && !files.isEmpty()) {
-                StringBuilder sb = new StringBuilder();
-                for (Map<String, Object> file : files) {
-                    sb.append("File: ").append(file.get("filename")).append("\n");
-                    sb.append("Status: ").append(file.get("status")).append("\n");
-                    sb.append("Additions: ").append(file.get("additions")).append(", Deletions: ").append(file.get("deletions")).append("\n");
-                    if (file.containsKey("patch")) {
-                        sb.append("Patch:\n").append(file.get("patch")).append("\n");
-                    }
-                    sb.append("---\n");
-                }
-                return sb.toString();
+            Map<String, Object> pr = req.retrieve().body(MAP_TYPE);
+            if (pr == null) {
+                throw new GitHubIntegrationException(
+                        HttpStatus.BAD_GATEWAY,
+                        "GITHUB_INVALID_RESPONSE",
+                        String.format("GitHub returned empty metadata for PR #%d in %s/%s.", prNumber, owner, repo)
+                );
             }
+            return pr;
+        } catch (GitHubIntegrationException e) {
+            throw e;
+        } catch (HttpStatusCodeException e) {
+            throw mapHttpException(String.format("fetch details for PR #%d in %s/%s", prNumber, owner, repo), e);
+        } catch (ResourceAccessException e) {
+            throw mapNetworkException(String.format("fetch details for PR #%d in %s/%s", prNumber, owner, repo), e);
         } catch (Exception e) {
-            log.warn("Failed to fetch PR files from GitHub API: {}", e.getMessage());
+            log.error("Unexpected error fetching PR #{} details for {}/{}: {}", prNumber, owner, repo, SensitiveDataMasker.redact(e.getMessage()));
+            throw new GitHubIntegrationException(
+                    HttpStatus.BAD_GATEWAY,
+                    "GITHUB_ERROR",
+                    String.format("Failed to fetch PR #%d details from GitHub.", prNumber)
+            );
+        }
+    }
+
+    public ParsedPullRequestDiff getPullRequestDiff(String owner, String repo, int prNumber, String token, int maxDiffChars) {
+        List<Map<String, Object>> allFiles = new ArrayList<>();
+        try {
+            for (int page = 1; page <= MAX_PAGES; page++) {
+                String uri = String.format("/repos/%s/%s/pulls/%d/files?per_page=100&page=%d", owner, repo, prNumber, page);
+                RestClient.RequestHeadersSpec<?> req = restClient.get().uri(uri);
+                if (token != null && !token.isBlank()) {
+                    req = req.header(HttpHeaders.AUTHORIZATION, "Bearer " + token.trim());
+                }
+                List<Map<String, Object>> files = req.retrieve().body(LIST_OF_MAPS);
+                if (files == null || files.isEmpty()) {
+                    break;
+                }
+                allFiles.addAll(files);
+                if (files.size() < 100) {
+                    break;
+                }
+            }
+        } catch (HttpStatusCodeException e) {
+            throw mapHttpException(String.format("fetch changed files for PR #%d in %s/%s", prNumber, owner, repo), e);
+        } catch (ResourceAccessException e) {
+            throw mapNetworkException(String.format("fetch changed files for PR #%d in %s/%s", prNumber, owner, repo), e);
+        } catch (GitHubIntegrationException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("Unexpected error fetching files for PR #{} in {}/{}: {}", prNumber, owner, repo, SensitiveDataMasker.redact(e.getMessage()));
+            throw new GitHubIntegrationException(
+                    HttpStatus.BAD_GATEWAY,
+                    "GITHUB_ERROR",
+                    String.format("Failed to retrieve PR #%d diff from GitHub.", prNumber)
+            );
         }
 
-        return """
-                diff --git a/src/main/java/com/example/service/UserService.java b/src/main/java/com/example/service/UserService.java
-                index 83a1b32..4b12c8e 100644
-                --- a/src/main/java/com/example/service/UserService.java
-                +++ b/src/main/java/com/example/service/UserService.java
-                @@ -45,7 +45,9 @@ public UserResponse getUser(Long id) {
-                 -        User user = userRepository.findById(id).orElse(null);
-                 -        return userMapper.toDto(user);
-                 +        User user = userRepository.findById(id)
-                 +                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
-                 +        return userMapper.toDto(user);
-                          }
-                 
-                 +    @Transactional
-                 +    public UserResponse updateUser(Long id, UserUpdateRequest req) {
-                 +        User user = userRepository.findById(id).orElseThrow();
-                 +        user.setEmail(req.getEmail()); // Potential SQL or format issue without regex validation
-                 +        return userMapper.toDto(userRepository.save(user));
-                 +    }
-                """;
+        if (allFiles.isEmpty()) {
+            throw new GitHubIntegrationException(
+                    HttpStatus.BAD_REQUEST,
+                    "GITHUB_EMPTY_DIFF",
+                    String.format("PR #%d in %s/%s has no changed files to analyze.", prNumber, owner, repo)
+            );
+        }
+
+        ParsedPullRequestDiff parsed = diffParser.parse(allFiles, maxDiffChars);
+        if (!parsed.hasTextualChanges()) {
+            throw new GitHubIntegrationException(
+                    HttpStatus.BAD_REQUEST,
+                    "GITHUB_NO_TEXT_DIFF",
+                    String.format("PR #%d in %s/%s has no analyzable text diff patches (only binary, empty, or oversized patches).", prNumber, owner, repo)
+            );
+        }
+
+        return parsed;
     }
 
-    public List<Map<String, Object>> getSampleRepositories() {
-        return List.of(
-                Map.of(
-                        "name", "developer-productivity-platform",
-                        "full_name", "octocat/developer-productivity-platform",
-                        "owner", Map.of("login", "octocat"),
-                        "description", "Next-generation developer workflow automation & AI code review orchestrator",
-                        "default_branch", "main",
-                        "clone_url", "https://github.com/octocat/developer-productivity-platform.git",
-                        "private", false
-                ),
-                Map.of(
-                        "name", "ecommerce-microservices",
-                        "full_name", "octocat/ecommerce-microservices",
-                        "owner", Map.of("login", "octocat"),
-                        "description", "Spring Boot and React microservices architecture demo",
-                        "default_branch", "main",
-                        "clone_url", "https://github.com/octocat/ecommerce-microservices.git",
-                        "private", false
-                ),
-                Map.of(
-                        "name", "cloud-infra-terraform",
-                        "full_name", "octocat/cloud-infra-terraform",
-                        "owner", Map.of("login", "octocat"),
-                        "description", "Automated cloud deployment templates with Terraform and Ansible",
-                        "default_branch", "main",
-                        "clone_url", "https://github.com/octocat/cloud-infra-terraform.git",
-                        "private", true
-                )
+    private void requireToken(String token, String action) {
+        if (token == null || token.isBlank()) {
+            throw new GitHubIntegrationException(
+                    HttpStatus.BAD_REQUEST,
+                    "GITHUB_TOKEN_REQUIRED",
+                    "A valid GitHub Personal Access Token is required to " + action + "."
+            );
+        }
+    }
+
+    private GitHubIntegrationException mapHttpException(String action, HttpStatusCodeException ex) {
+        int code = ex.getStatusCode().value();
+        String ghMessage = extractGithubErrorMessage(ex.getResponseBodyAsString());
+        log.warn("GitHub API error while trying to {}: status={}, detail={}", action, code, SensitiveDataMasker.redact(ghMessage));
+
+        if (code == 401) {
+            return new GitHubIntegrationException(
+                    HttpStatus.UNAUTHORIZED,
+                    "GITHUB_UNAUTHORIZED",
+                    "GitHub authentication failed (401): Invalid or expired Personal Access Token. Please reconnect your GitHub account."
+            );
+        }
+        if (code == 403 || code == 429) {
+            String remaining = ex.getResponseHeaders() != null ? ex.getResponseHeaders().getFirst("X-RateLimit-Remaining") : null;
+            if ("0".equals(remaining) || code == 429 || (ghMessage != null && ghMessage.toLowerCase().contains("rate limit"))) {
+                return new GitHubIntegrationException(
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        "GITHUB_RATE_LIMIT",
+                        "GitHub API rate limit exceeded. Please wait for the rate limit reset or connect a GitHub token."
+                );
+            }
+            return new GitHubIntegrationException(
+                    HttpStatus.FORBIDDEN,
+                    "GITHUB_FORBIDDEN",
+                    "GitHub access forbidden (403): Ensure your Personal Access Token has the required 'repo' scope."
+            );
+        }
+        if (code == 404) {
+            return new GitHubIntegrationException(
+                    HttpStatus.NOT_FOUND,
+                    "GITHUB_NOT_FOUND",
+                    String.format("GitHub resource not found while trying to %s. Verify the repository/PR exists and your token has access.", action)
+            );
+        }
+        if (code >= 400 && code < 500) {
+            String detail = ghMessage != null ? ghMessage : "Bad request";
+            return new GitHubIntegrationException(
+                    HttpStatus.BAD_REQUEST,
+                    "GITHUB_BAD_REQUEST",
+                    String.format("GitHub API rejected request to %s: %s", action, SensitiveDataMasker.redact(detail))
+            );
+        }
+        return new GitHubIntegrationException(
+                HttpStatus.BAD_GATEWAY,
+                "GITHUB_UPSTREAM_ERROR",
+                String.format("GitHub API is currently unavailable (HTTP %d) while trying to %s.", code, action)
         );
     }
 
-    public List<Map<String, Object>> getSamplePullRequests(String owner, String repo) {
-        return List.of(
-                Map.of(
-                        "number", 101,
-                        "title", "feat: implement JWT token authentication and role checking",
-                        "body", "Adds stateless JWT filter, BCrypt password hashing, and role-based endpoint authorization.",
-                        "user", Map.of("login", "alex-dev"),
-                        "head", Map.of("ref", "feature/jwt-auth"),
-                        "base", Map.of("ref", "main"),
-                        "state", "open",
-                        "html_url", String.format("https://github.com/%s/%s/pull/101", owner, repo),
-                        "created_at", "2026-10-01T10:15:30Z"
-                ),
-                Map.of(
-                        "number", 102,
-                        "title", "fix: prevent potential NullPointerException in UserService",
-                        "body", "Refactored user lookup to throw ResourceNotFoundException instead of passing null to mapper.",
-                        "user", Map.of("login", "sarah-reviewer"),
-                        "head", Map.of("ref", "bugfix/npe-user-lookup"),
-                        "base", Map.of("ref", "main"),
-                        "state", "open",
-                        "html_url", String.format("https://github.com/%s/%s/pull/102", owner, repo),
-                        "created_at", "2026-10-03T14:22:00Z"
-                ),
-                Map.of(
-                        "number", 103,
-                        "title", "perf: optimize JPA queries with eager fetch and index on email",
-                        "body", "Addresses N+1 queries during bulk team member loading and adds unique index constraint.",
-                        "user", Map.of("login", "david-eng"),
-                        "head", Map.of("ref", "perf/query-optimization"),
-                        "base", Map.of("ref", "main"),
-                        "state", "closed",
-                        "html_url", String.format("https://github.com/%s/%s/pull/103", owner, repo),
-                        "created_at", "2026-09-28T09:40:15Z"
-                )
+    private GitHubIntegrationException mapNetworkException(String action, ResourceAccessException ex) {
+        log.warn("Network/timeout error talking to GitHub while trying to {}: {}", action, SensitiveDataMasker.redact(ex.getMessage()));
+        return new GitHubIntegrationException(
+                HttpStatus.GATEWAY_TIMEOUT,
+                "GITHUB_TIMEOUT",
+                String.format("Timed out or failed to reach GitHub API while trying to %s. Please try again.", action),
+                ex
         );
+    }
+
+    private String extractGithubErrorMessage(String body) {
+        if (body == null || body.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode node = objectMapper.readTree(body);
+            if (node.hasNonNull("message")) {
+                return node.get("message").asText();
+            }
+        } catch (Exception ignored) {
+            // Fall through to raw body summary
+        }
+        return body.length() > 200 ? body.substring(0, 200) : body;
     }
 }

@@ -1,18 +1,25 @@
 package com.example.codereview.dto.repository;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 public class AddRepositoryRequest {
 
     @NotBlank(message = "Repository name is required")
+    @Size(max = 100, message = "Repository name cannot exceed 100 characters")
     private String name;
 
     @NotBlank(message = "Full repository name is required (owner/repo)")
+    @Pattern(regexp = "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$", message = "Full repository name must be in 'owner/repo' format")
+    @Size(max = 200, message = "Full repository name cannot exceed 200 characters")
     private String fullName;
 
     @NotBlank(message = "Owner is required")
+    @Size(max = 100, message = "Owner cannot exceed 100 characters")
     private String owner;
 
+    @Size(max = 2000, message = "Description cannot exceed 2000 characters")
     private String description;
 
     private String defaultBranch;

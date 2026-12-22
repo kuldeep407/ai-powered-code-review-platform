@@ -101,7 +101,7 @@ export const ReviewsPage = () => {
               <div>
                 <div className="flex items-start justify-between gap-2 mb-2">
                   <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                    {rev.repositoryName}
+                    {rev.repositoryName} • #{rev.prNumber}{rev.runNumber ? ` (Run #${rev.runNumber})` : ''}
                   </span>
                   <div className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 font-bold text-xs">
                     <FiStar className="h-3 w-3 text-indigo-500" />

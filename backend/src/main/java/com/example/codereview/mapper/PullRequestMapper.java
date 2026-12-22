@@ -8,6 +8,10 @@ import org.springframework.stereotype.Component;
 public class PullRequestMapper {
 
     public PullRequestResponse toResponse(PullRequest pr, boolean hasReview, Integer latestScore) {
+        return toResponse(pr, hasReview, latestScore, hasReview ? 1L : 0L);
+    }
+
+    public PullRequestResponse toResponse(PullRequest pr, boolean hasReview, Integer latestScore, long reviewCount) {
         if (pr == null) {
             return null;
         }
@@ -25,10 +29,12 @@ public class PullRequestMapper {
         response.setAuthor(pr.getAuthor());
         response.setSourceBranch(pr.getSourceBranch());
         response.setTargetBranch(pr.getTargetBranch());
+        response.setHeadSha(pr.getHeadSha());
         response.setStatus(pr.getStatus());
         response.setPrUrl(pr.getPrUrl());
         response.setHasReview(hasReview);
         response.setLatestScore(latestScore);
+        response.setReviewCount(reviewCount);
         response.setGithubCreatedAt(pr.getGithubCreatedAt());
         response.setCreatedAt(pr.getCreatedAt());
 

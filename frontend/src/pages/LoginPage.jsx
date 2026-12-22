@@ -26,11 +26,6 @@ export const LoginPage = () => {
     }
   };
 
-  const handleFillDemo = (demoEmail, demoPass) => {
-    setEmail(demoEmail);
-    setPassword(demoPass);
-  };
-
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
@@ -78,32 +73,7 @@ export const LoginPage = () => {
             </Button>
           </form>
 
-          {/* Quick Demo Credentials for Reviewers & Interviewers */}
-          <div className="mt-6 pt-5 border-t border-slate-100">
-            <p className="text-xs font-medium text-slate-500 text-center mb-3">
-              One-click Demo Accounts:
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => handleFillDemo('developer@codereview.ai', 'dev123')}
-                className="px-2.5 py-1.5 text-xs text-slate-700 bg-slate-50 hover:bg-indigo-50 hover:text-indigo-700 border border-slate-200 hover:border-indigo-200 rounded-lg text-center transition-colors cursor-pointer"
-              >
-                <span className="font-semibold block">Developer</span>
-                <span className="text-[10px] text-slate-400">dev123</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleFillDemo('admin@codereview.ai', 'admin123')}
-                className="px-2.5 py-1.5 text-xs text-slate-700 bg-slate-50 hover:bg-indigo-50 hover:text-indigo-700 border border-slate-200 hover:border-indigo-200 rounded-lg text-center transition-colors cursor-pointer"
-              >
-                <span className="font-semibold block">Admin</span>
-                <span className="text-[10px] text-slate-400">admin123</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-6 text-center">
+          <div className="mt-6 text-center pt-5 border-t border-slate-100">
             <p className="text-xs text-slate-500">
               Don't have an account?{' '}
               <Link to="/register" className="font-semibold text-indigo-600 hover:text-indigo-700">

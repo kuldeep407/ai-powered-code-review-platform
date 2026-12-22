@@ -3,6 +3,7 @@ package com.example.codereview.controller;
 import com.example.codereview.dto.common.ApiResponse;
 import com.example.codereview.dto.repository.ConnectGithubRequest;
 import com.example.codereview.dto.repository.RepositoryResponse;
+import com.example.codereview.dto.user.UserResponse;
 import com.example.codereview.security.CustomUserDetails;
 import com.example.codereview.service.GithubService;
 import jakarta.validation.Valid;
@@ -23,10 +24,10 @@ public class GithubController {
     }
 
     @PostMapping("/connect")
-    public ResponseEntity<ApiResponse<String>> connectAccount(@AuthenticationPrincipal CustomUserDetails userDetails,
-                                                              @Valid @RequestBody ConnectGithubRequest request) {
-        githubService.connectAccount(userDetails.getId(), request);
-        return ResponseEntity.ok(ApiResponse.ok("GitHub account connected and repositories synced successfully", "Connected"));
+    public ResponseEntity<ApiResponse<UserResponse>> connectAccount(@AuthenticationPrincipal CustomUserDetails userDetails,
+                                                                    @Valid @RequestBody ConnectGithubRequest request) {
+        UserResponse user = githubService.connectAccount(userDetails.getId(), request);
+        return ResponseEntity.ok(ApiResponse.ok("GitHub account connected and repositories synced successfully", user));
     }
 
     @DeleteMapping("/disconnect")

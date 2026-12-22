@@ -7,7 +7,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "code_reviews")
+@Table(
+    name = "code_reviews",
+    uniqueConstraints = @UniqueConstraint(name = "uq_code_reviews_pr_run", columnNames = {"pull_request_id", "run_number"})
+)
 public class CodeReview {
 
     @Id
@@ -21,6 +24,21 @@ public class CodeReview {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reviewer_id", nullable = false)
     private User reviewer;
+
+    @Column(nullable = false)
+    private Integer runNumber;
+
+    @Column(length = 64)
+    private String commitSha;
+
+    @Column(length = 64)
+    private String diffHash;
+
+    @Column(length = 500)
+    private String customFocus;
+
+    @Column(columnDefinition = "TEXT")
+    private String warnings;
 
     @Column(nullable = false)
     private Integer score;
@@ -56,11 +74,54 @@ public class CodeReview {
         if (this.score == null) {
             this.score = 7;
         }
+        if (this.runNumber == null) {
+            this.runNumber = 1;
+        }
     }
 
     public void addFinding(ReviewFinding finding) {
         findings.add(finding);
         finding.setCodeReview(this);
+    }
+
+    public Integer getRunNumber() {
+        return runNumber;
+    }
+
+    public void setRunNumber(Integer runNumber) {
+        this.runNumber = runNumber;
+    }
+
+    public String getCommitSha() {
+        return commitSha;
+    }
+
+    public void setCommitSha(String commitSha) {
+        this.commitSha = commitSha;
+    }
+
+    public String getDiffHash() {
+        return diffHash;
+    }
+
+    public void setDiffHash(String diffHash) {
+        this.diffHash = diffHash;
+    }
+
+    public String getCustomFocus() {
+        return customFocus;
+    }
+
+    public void setCustomFocus(String customFocus) {
+        this.customFocus = customFocus;
+    }
+
+    public String getWarnings() {
+        return warnings;
+    }
+
+    public void setWarnings(String warnings) {
+        this.warnings = warnings;
     }
 
     public Long getId() {
