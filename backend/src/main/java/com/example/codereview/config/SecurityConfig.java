@@ -103,7 +103,16 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/auth/**", "/api/health").permitAll()
+                        .requestMatchers("/api/**").authenticated()
                         .requestMatchers("/error").permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/", "/index.html", "/assets/**", "/favicon.svg", "/icons.svg", "/vite.svg",
+                                "/login", "/register", "/dashboard",
+                                "/repositories", "/repositories/**",
+                                "/pull-requests", "/pull-requests/**",
+                                "/reviews", "/reviews/**",
+                                "/team", "/profile", "/settings"
+                        ).permitAll()
                         .anyRequest().authenticated()
                 );
 
